@@ -5,17 +5,17 @@ const day = t => new Date(t).toLocaleDateString('en-IN', { day: 'numeric', month
 const pid = p => `${p[1]}|${p[2]}|${p[3]}|${p[0]}`;
 // Saved data: finished mocks, the mistake log (by question reference), and any mock in progress.
 const clean = d => {
-  const s = { mocks: [], log: {}, seen: {}, live: null, cat: 'UR', top: {}, done: {} }; if (!d || typeof d !== 'object') return s;
+  const s = { mocks: [], log: {}, seen: {}, live: null, cat: 'UR', top: {}, done: {}, pa: {} }; if (!d || typeof d !== 'object') return s;
   const paperOk = m => m && Array.isArray(m.refs) && m.refs.length === 100 && m.refs.every(valid) && [m.ans, m.time].every(a => Array.isArray(a) && a.length === 100 && a.every(Number.isFinite));
   s.mocks = (d.mocks || []).filter(m => paperOk(m) && Number.isFinite(m.at)).map(m => ({ refs: m.refs, ans: m.ans, time: m.time, at: m.at, st: Array.isArray(m.st) ? m.st.map(Number) : [] }));
   for (const [k, v] of Object.entries(d.log || {})) if (valid(k) && v) s.log[k] = { box: +v.box || 0, due: +v.due || 0, miss: +v.miss || 1, at: +v.at || Date.now(), why: String(v.why || ''), note: String(v.note || '') };
   for (const [k, v] of Object.entries(d.seen || {})) s.seen[k] = +v || 0;
   if (paperOk(d.live) && d.live.sec >= 0 && d.live.sec < 4 && Array.isArray(d.live.st)) s.live = { ...d.live, sec: +d.live.sec, cur: +d.live.cur || 0, end: +d.live.end || 0, at: +d.live.at || Date.now() };
   for (const [k, v] of Object.entries(d.top || {})) if (v && v.n > 0) s.top[k] = { n: +v.n, ok: +v.ok || 0 };
-  for (const p of PAPERS) { const v = d.done?.[pid(p)]; if (v) s.done[pid(p)] = { at: +v.at || Date.now(), ok: Number.isFinite(v.ok) ? v.ok : null, bad: Number.isFinite(v.bad) ? v.bad : null }; }
+  for (const p of PAPERS) { const v = d.done?.[pid(p)]; if (v) s.done[pid(p)] = { at: +v.at || Date.now(), ok: Number.isFinite(v.ok) ? v.ok : null, bad: Number.isFinite(v.bad) ? v.bad : null, ...(Number.isFinite(v.m) ? { m: v.m, max: +v.max || 0 } : {}) }; const a = d.pa?.[pid(p)]; if (a) s.pa[pid(p)] = { a: /^[0-4]{0,200}$/.test(a.a) ? a.a : '', show: a.show ? 1 : 0 }; }
   if (['UR', 'OBC', 'OTH'].includes(d.cat)) s.cat = d.cat; return s;
 };
-let S, stored = true, view = 'home', D = null, shown = 0, filt = 'wrong', logF = 'all', note = '', last = 0, sect = 'R', tier = 1, entry = '';
+let S, stored = true, view = 'home', D = null, shown = 0, filt = 'wrong', logF = 'all', note = '', last = 0, sect = 'R', tier = 1;
 try { S = clean(JSON.parse(localStorage.getItem(KEY))); localStorage.setItem(KEY + '-t', 1); } catch { S = clean(null); try { localStorage.setItem(KEY + '-t', 1); } catch { stored = false; } }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { stored = false; } };
 const memo = {}, qOf = ref => memo[ref] ??= make(ref);
@@ -40,7 +40,7 @@ V.home = () => {
 <div class="paper crop">${omr(m)}<p>${m ? 'Your latest mock. Blue is right, black is wrong, and green rings show the correct answer.' : 'Your answer sheet. It fills in after your first mock.'}</p></div></div></section>
 <section class="band"><div><h2>What do you want to do?</h2><div class="ways">
 <a class="way" href="#practice">${icon('practice')}<h3>Practise a topic</h3><p>Ten untimed questions, each explained as soon as you answer.</p><b>Choose a topic</b></a>
-<a class="way" href="#papers">${icon('papers')}<h3>Solve previous papers</h3><p>${PAPERS.length} papers from 2019 to 2025, with answers. Keep track of what you’ve done.</p><b>Browse papers</b></a>
+<a class="way" href="#papers">${icon('papers')}<h3>Solve previous papers</h3><p>${PAPERS.length} papers from 2018 to 2025. Read them here, fill in an answer sheet and check it against the key.</p><b>Browse papers</b></a>
 <a class="way" href="#mock">${icon('mock')}<h3>Take a mock test</h3><p>100 questions in 60 minutes, with real section timers and negative marking.</p><b>Go to mocks</b></a></div></div></section>
 ${m || d || done ? `<section class="band tint"><div><h2>Where you stand</h2><dl class="facts"><div><dt>Latest mock, out of 200</dt><dd>${t ? t.marks : '–'}</dd></div><div><dt>Mistakes to retry</dt><dd>${d}</dd></div><div><dt>Papers done</dt><dd>${done}</dd></div></dl><div class="row" style="margin-top:22px">${d ? `<button data-a="retry">Retry mistakes</button>` : ''}<a class="btn" href="#progress">See your progress</a></div></div></section>` : ''}
 <section class="band"><div><h2>The exam in brief</h2><div class="two top"><div><h3>Tier 1 decides who goes through</h3><p>One hour, 200 marks. A wrong answer loses 0.5.</p><table><tr><th>Section<th>Questions<th>Time</tr>${['Reasoning', 'General Awareness', 'Quantitative Aptitude', 'English'].map(x => `<tr><td>${x}<td>25<td>15 min</tr>`).join('')}</table></div>
@@ -53,15 +53,7 @@ V.practice = () => `<section class="band"><div><h1>Practise a topic</h1><p>Up to
 <div class="topics"><button data-a="topic" data-v="${sect}|*"><div>Mixed set<span>A bit of everything in this section</span></div><i aria-hidden="true">›</i></button>${topics(sect).map(x => { const z = S.top[sect + '|' + x]; return `<button data-a="topic" data-v="${sect}|${esc(x)}"><div>${esc(x)}<span>${z ? `${Math.round(z.ok * 100 / z.n)}% right over ${plural(z.n, 'question')}` : 'Not tried yet'}</span></div><i aria-hidden="true">›</i></button>`; }).join('')}</div>
 <p class="sm" style="margin-top:24px">These are original questions, not past ones. ${sect === 'G' ? 'Current affairs are not covered.' : ''}</p></div></section>`;
 
-V.papers = () => {
-  const list = PAPERS.filter(p => p[1] === tier), years = [...new Set(list.map(p => p[0]))], n = list.filter(p => S.done[pid(p)]).length;
-  return `<section class="band"><div><h1>Previous papers</h1><p>Papers open as PDFs on the coaching sites that host them. In the three we checked, the correct answer is marked beside each question, so cover it while you solve.</p><div class="gap"></div>
-${segs('tier', [[1, 'Tier 1'], [2, 'Tier 2']], tier)}<p><b>${n} of ${list.length} done</b></p>
-${years.map(y => `<h2 style="margin-top:34px">SSC CGL ${y}</h2>${y === 2025 && tier === 1 ? '<p class="sm">The host labels most of these “similar papers”, so they may be rebuilt from memory rather than official.</p>' : ''}<div class="list papers">${list.filter(p => p[0] === y).map(p => { const id = pid(p), e = S.done[id]; return `<div><div><b>${p[2]}</b>, ${p[3]}${e ? `<br><span class="tick">Done ${day(e.at)}${e.ok !== null ? `, ${e.ok * 2 - e.bad * .5} out of 200` : ''}</span>` : ''}</div><div class="row"><a class="btn" href="${esc(p[4])}" target="_blank" rel="noopener">Open paper</a><button data-a="done" data-v="${esc(id)}" aria-expanded="${entry === id}">${e ? 'Edit' : 'Mark as done'}</button></div>
-${entry === id ? `<form class="row" data-f="${esc(id)}">${tier === 1 ? `<label>Right <input type="number" id="pr" min="0" max="100" inputmode="numeric" value="${e?.ok ?? ''}"></label><label>Wrong <input type="number" id="pw" min="0" max="100" inputmode="numeric" value="${e?.bad ?? ''}"></label>` : ''}<button class="main">Save</button>${e ? `<button type="button" data-a="undone" data-v="${esc(id)}">Mark as not done</button>` : ''}<span class="sm" id="perr" role="status">${tier === 1 ? 'Leave both blank to skip the score.' : 'Save this paper as done.'}</span></form>` : ''}</div>`; }).join('')}</div>`).join('')}
-<h2 style="margin-top:40px">More shifts and 2026 papers</h2><p>These pages list more shifts, Hindi versions and newer papers.</p><div class="row"><a class="btn" href="https://testbook.com/ssc-cgl-exam/previous-year-papers" target="_blank" rel="noopener">Testbook</a><a class="btn" href="https://www.adda247.com/jobs/ssc-cgl-previous-year-question-paper/" target="_blank" rel="noopener">Adda247</a><a class="btn" href="https://www.careerpower.in/ssc-cgl-previous-year-question-paper.html" target="_blank" rel="noopener">Career Power</a></div></div></section>`;
-};
-
+/*VIEWER*/
 V.mock = () => `<section class="band tint"><div class="two"><div><h1>Mock test</h1><p>A full Tier 1 paper under exam conditions. You get your score, explanations and advice as soon as you finish.</p>${startBtn()}</div>
 <dl class="facts"><div><dt>Questions</dt><dd>100</dd></div><div><dt>Minutes</dt><dd>60</dd></div><div><dt>Marks</dt><dd>200</dd></div></dl></div></section>
 <section class="band"><div class="two top"><div><h2>Your previous mocks</h2>${S.mocks.length ? `<div class="list">${S.mocks.map((m, i) => { const t = score(m); return `<div><div><b>Mock ${i + 1}: ${t.marks} marks</b><br><span class="sm">${day(m.at)}. ${t.ok} right, ${t.bad} wrong, ${t.skip} blank</span></div><div class="row"><a class="btn" href="#result-${i + 1}">Review</a><button data-a="retake" data-v="${i}" ${S.live ? 'disabled' : ''}>Retake</button></div></div>`; }).reverse().join('')}</div>` : '<p>Finished mocks will be listed here. You can reopen any of them to see the questions, your answers and the explanations, or take the same paper again.</p>'}</div>
@@ -136,10 +128,12 @@ const draw = top => {
 // Each page has its own #name, so the browser's back button works.
 const route = () => {
   let h = location.hash.slice(1) || 'home'; const r = /^result-(\d+)$/.exec(h);
+  const pn = /^paper-(\d+)$/.exec(h); if (pn && !PAPERS[pn[1] - 1]) h = 'papers';
+  if (pn && PAPERS[pn[1] - 1]) { if (view === 'exam' && S.live) { spend(); last = 0; save(); } view = 'paper'; tier = PAPERS[pn[1] - 1][1]; year = PAPERS[pn[1] - 1][0]; document.body.classList.add('busy'); scrollTo(0, 0); openPaper(pn[1] - 1); $('app').focus({ preventScroll: true }); return; }
+  closePaper();
   if (r) { if (S.mocks[r[1] - 1]) { if (shown !== r[1] - 1) filt = 'wrong'; shown = r[1] - 1; h = 'result'; } else h = 'mock'; }
   else if (h === 'exam') { if (S.live) last = Date.now(); else h = 'mock'; } else if (h === 'drill' && !D) h = 'practice'; else if (!V[h] || h === 'result') h = 'home';
   if (view === 'exam' && h !== 'exam' && S.live) { spend(); last = 0; save(); }
-  if (h !== 'papers') entry = '';
   view = h; draw(true);
 };
 const go = v => { const h = '#' + (v === 'result' ? 'result-' + (shown + 1) : v); if (location.hash === h) route(); else location.hash = h; };
@@ -162,8 +156,8 @@ const A = {
   pick: v => { const L = S.live; L.ans[L.sec * 25 + L.cur] = +v; save(); draw(); }, next: () => { visit((S.live.cur + 1) % 25); toTop(); }, prev: () => { if (S.live.cur) visit(S.live.cur - 1); toTop(); }, jump: v => { visit(+v); toTop(); },
   mark: () => { S.live.st[S.live.sec * 25 + S.live.cur] ^= 2; save(); draw(); }, clear: () => { S.live.ans[S.live.sec * 25 + S.live.cur] = -1; save(); draw(); },
   endsec: () => { const L = S.live, b = L.ans.slice(L.sec * 25, L.sec * 25 + 25).filter(a => a < 0).length; ask(`${b ? `${plural(b, 'question')} still blank. ` : ''}${L.sec < 3 ? 'You will lose the time left in this section and can’t come back to it.' : 'This will end the mock and mark it.'}`, L.sec < 3 ? 'End section' : 'Finish mock', closeSec); },
-  result: v => { shown = +v; filt = 'wrong'; go('result'); }, filt: v => { filt = v; draw(); }, logf: v => { logF = v; draw(); }, sect: v => { sect = v; draw(); }, tier: v => { tier = +v; entry = ''; draw(); },
-  done: v => { entry = entry === v ? '' : v; draw(); }, undone: v => { delete S.done[v]; entry = ''; save(); draw(); },
+  result: v => { shown = +v; filt = 'wrong'; go('result'); }, filt: v => { filt = v; draw(); }, logf: v => { logF = v; draw(); }, sect: v => { sect = v; draw(); }, tier: v => { tier = +v; draw(); },
+  year: v => { year = +v; draw(); }, ...PA,
   topic: v => { const [s, t] = v.split('|'); let refs; if (GEN[s]) { const k = Object.keys(GEN[s]).filter(k => t === '*' || GEN[s][k].topic === t), o = rng(Date.now()).sh(k); refs = Array.from({ length: 10 }, (_, i) => `${s}.${o[i % o.length]}.${1 + Math.floor(Math.random() * 9999998)}`); } else { const r = rng(Date.now()); refs = r.sh(BANK[s].map((b, i) => t === '*' || b.t === t ? `${s}.${i}` : 0).filter(Boolean)).slice(0, 10); } startDrill({ refs, title: t === '*' ? `${SEC.find(x => x[0] === s)[1]}, mixed` : t, key: v }); },
   retry: () => startDrill({ refs: due().slice(0, 20), title: 'Mistakes due now', retry: true }),
   try: v => {
@@ -179,11 +173,6 @@ const A = {
 };
 addEventListener('click', e => { const b = e.target.closest?.('[data-a]'); if (b && !b.disabled) A[b.dataset.a](b.dataset.v); });
 addEventListener('change', e => { const t = e.target; if (t.id === 'cat') { S.cat = t.value; save(); draw(); } if (t.dataset.w) { S.log[t.dataset.w].why = t.value; save(); } });
-addEventListener('submit', e => {
-  e.preventDefault(); const id = e.target.dataset.f; if (!id) return; const val = k => { const x = $(k)?.value.trim(); return x ? +x : null; }; let ok = val('pr'), bad = val('pw');
-  if (ok !== null || bad !== null) { ok ??= 0; bad ??= 0; if (![ok, bad].every(x => Number.isInteger(x) && x >= 0) || ok + bad > 100) { $('perr').textContent = 'Right and wrong must be whole numbers that add up to 100 or less.'; return; } }
-  S.done[id] = { at: S.done[id]?.at || Date.now(), ok, bad }; entry = ''; save(); draw();
-});
 addEventListener('input', e => { const n = e.target.dataset?.n; if (n) { S.log[n].note = e.target.value; save(); } });
 addEventListener('keydown', e => { if ($('dlg').open || e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return; const n = '1234'.indexOf(e.key); if (view === 'exam' && S.live) { if (n >= 0) A.pick(n); if (e.key === 'ArrowRight') A.next(); if (e.key === 'ArrowLeft') A.prev(); } if (view === 'drill' && D.i < D.refs.length) { if (n >= 0) A.try(n); if (e.key === 'ArrowRight') A.dnext(); if (e.key === 'ArrowLeft') A.dprev(); } });
 $('skip').onclick = e => { e.preventDefault(); $('app').focus(); };

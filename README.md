@@ -4,7 +4,8 @@ A static practice site for the SSC CGL exam: topic practice, links to previous p
 
 - `src/gen.js`: maths and reasoning question generators
 - `src/bank.js`: General Awareness and English questions
-- `src/papers.js`: links to previous papers hosted elsewhere
+- `src/papers.js`: links to previous papers hosted elsewhere, with an answer key for each
+- `src/viewer.js`: the in-site paper viewer and answer sheet
 - `src/app.js`, `src/style.css`, `src/page.html`: the site
 
-After a change, run `python3 build.py` to rebuild `index.html`, then `node test.js` to check the questions. Pushing to `main` updates the site.
+After a change, run `python3 build.py` to rebuild `index.html`, then `node test.js` and `node test_papers.js` to check the questions and answer keys. Pushing to `main` updates the site.
